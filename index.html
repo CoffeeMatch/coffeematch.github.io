@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CoffeeMatch</title>
+<meta name="robots" content="noindex">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Red+Hat+Display:wght@500;700&family=Red+Hat+Text:wght@400;500&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#24130b);--ink:light-dark(#3a1d10,#fff3e6);--soft:light-dark(#75523f,#d9b9a2);--line:light-dark(#ead9cc,#553526);--hot:light-dark(#c8321f,#ff8a70);--btn:light-dark(#3a1d10,#fff3e6);--btnink:light-dark(#fff,#24130b)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.55 "Red Hat Text",system-ui,sans-serif;overflow-x:clip}
+main{min-height:100%;display:grid;place-items:center;padding:32px 24px;text-align:center}
+section{width:100%;max-width:460px}
+[hidden]{display:none!important}
+h1,h2{font:700 clamp(32px,8vw,44px)/1.08 "Red Hat Display",system-ui,sans-serif;margin:0 0 16px;text-wrap:balance}
+h1:focus,h2:focus{outline:0}
+p{margin:0 0 16px;text-wrap:pretty}
+.soft{color:var(--soft)}.small{font-size:14px}
+button{min-height:52px;padding:0 32px;margin-top:12px;border:0;border-radius:6px;background:var(--btn);color:var(--btnink);font:500 17px "Red Hat Text",system-ui,sans-serif;cursor:pointer}
+button:focus-visible{outline:3px solid var(--hot);outline-offset:3px}
+.dial{position:relative;width:min(260px,68vw);aspect-ratio:1;margin:0 auto 32px}
+.dial svg{width:100%;height:100%;display:block;transform:rotate(-90deg)}
+circle{fill:none;stroke:var(--line);stroke-width:7}
+.arc{stroke:var(--ink);stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;transition:stroke-dashoffset .5s linear}
+.no .arc{stroke:var(--hot)}
+.num{position:absolute;inset:0;display:grid;place-items:center;font:700 clamp(46px,15vw,66px)/1 "Red Hat Display",system-ui,sans-serif;font-variant-numeric:tabular-nums}
+#msg{min-height:3.4em;font-size:20px;line-height:1.4;opacity:0;transition:opacity .4s;margin:0}
+#msg.on{opacity:1}
+#out h2{font-size:clamp(26px,6.5vw,34px)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style></head><body><main>
+<section id="intro">
+<h1 tabindex="-1">Thank you for your interest in this coffee</h1>
+<p>CoffeeMatch takes less than a minute to decide whether you deserve it. No résumé is required. We will form an impression without one.</p>
+<button id="go">Begin my application</button>
+</section>
+<section id="run" hidden>
+<div class="dial"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54"/><circle class="arc" id="a1" cx="60" cy="60" r="54" pathLength="100"/></svg><div class="num" id="pct">0%</div></div>
+<p id="msg" aria-live="polite"></p>
+</section>
+<section id="out" hidden>
+<div class="dial"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="54"/><circle class="arc" id="a2" cx="60" cy="60" r="54" pathLength="100"/></svg><div class="num" id="score"></div></div>
+<p class="soft">Compatibility score. Minimum required: 75%</p>
+<h2 id="verdict" tabindex="-1"></h2>
+<p id="why" class="soft"></p>
+<button id="again">Appeal this decision</button>
+</section>
+</main>
+<script>
+{
+// ---- Easy things to change ----
+const PASS_CHANCE = 0.20;   // 20% get in, 80% are denied
+const PHRASES_SHOWN = 9;    // how many phrases each person sees
+const PHRASE_MS = 2300;     // time per phrase
+const PHRASES = [
+"Identifying coordinates...",
+"Calculating potential income bracket...",
+"Determining income gap distribution ratio...",
+"Locating nearest coffee maker...",
+"Inspecting your mug collection...",
+"Mug collection noted...",
+"Estimating daily cups consumed...",
+"Revising that estimate upward...",
+"Contacting your references...",
+"Your references prefer tea...",
+"Analyzing cream-to-coffee ratio...",
+"Checking for prior instant coffee use...",
+"Evaluating home environment for the coffee...",
+"Asking the coffee how it feels about you...",
+"The coffee has questions...",
+"Measuring pre-caffeine friendliness...",
+"Pre-caffeine friendliness not found. Continuing...",
+"Verifying pantry square footage...",
+"Reviewing who left the pot empty last time...",
+"Detecting hesitation...",
+"Hesitation noted...",
+"Comparing you to a slightly more awake candidate...",
+"Calibrating expectations downward...",
+"Rounding down..."
+];
+const REASONS = [
+"You may still take the coffee. We just wanted you to know how we feel.",
+"The other candidate was a houseplant. It interviewed very well.",
+"Feedback is available upon request. Requests are not being accepted.",
+"Your application will be kept on file for zero (0) business days.",
+"Please do not take this personally. It was, however, based on you.",
+"The coffee described you as \"a lot.\" There is also a lot of coffee."
+];
+// -------------------------------
+const $ = i => document.getElementById(i);
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const rnd = (a, b) => a + Math.floor(Math.random() * (b - a + 1));
+const show = id => ["intro","run","out"].forEach(s => $(s).hidden = s !== id);
+const arc = (id, v) => $(id).style.strokeDashoffset = 100 - v;
+// Random pick that keeps list order, so paired jokes land in sequence
+const pick = n => PHRASES.map((p, i) => [Math.random(), i]).sort((a, b) => a[0] - b[0])
+  .slice(0, n).map(x => x[1]).sort((a, b) => a - b).map(i => PHRASES[i]);
+let tries = 0;
+async function run() {
+  tries++;
+  $("msg").className = ""; $("pct").textContent = "0%"; arc("a1", 0);
+  show("run");
+  const list = pick(PHRASES_SHOWN);
+  for (let i = 0; i < list.length; i++) {
+    $("msg").textContent = list[i];
+    await wait(60);
+    $("msg").className = "on";
+    const p = i === list.length - 1 ? 99 : Math.round((i + 1) / list.length * 96) - rnd(0, 5);
+    $("pct").textContent = p + "%"; arc("a1", p);
+    await wait(PHRASE_MS - 460);
+    $("msg").className = "";
+    await wait(400);
+  }
+  const ok = Math.random() < PASS_CHANCE;
+  const s = ok ? rnd(75, 98) : rnd(4, 74);
+  $("out").className = ok ? "yes" : "no";
+  $("score").textContent = s + "%"; arc("a2", 0);
+  $("verdict").textContent = ok
+    ? "Congratulations! It's a match."
+    : "We're sorry, but we are moving forward with other candidates who better match our strict criteria.";
+  $("why").textContent = ok
+    ? "Please take the coffee home today. All adoptions are final."
+    : REASONS[rnd(0, REASONS.length - 1)];
+  $("again").textContent = ok ? "Risk it again" : tries > 1 ? "Appeal the appeal" : "Appeal this decision";
+  show("out"); $("verdict").focus();
+  await wait(60); arc("a2", s);
+}
+$("go").onclick = run; $("again").onclick = run;
+}
+</script></body></html>
